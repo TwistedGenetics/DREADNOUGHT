@@ -36,6 +36,7 @@ typedef struct {
     float env;                                      /* the envelope, 0..1 */
     float amp, G;                                   /* last tick's level and filter (G = g / (1 + g)): ramped from */
     float s[4];                                     /* the ladder's four stages */
+    float blep[32];                                 /* (0.45) the band-limited steps still to come (DN_BLEP_TAPS) */
 } dn_ju_v_t;
 
 typedef struct {

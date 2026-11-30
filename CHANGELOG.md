@@ -1043,3 +1043,32 @@ computer: it needs the FM-1 (and a DAW) to show the ten inputs.
 - Firmware: SAVE zeroes WAVE's and JUNO's records before filling them, so an unchanged sound no longer counts as
   changed (their padding held the last record's bytes) and isn't written to the flash again.
 - For now: one per project; the two built-in loops only; the sequencer starts from its bar 1 when the DAW plays.
+
+## Unreleased — band-limited oscillators (branch `bandlimited-osc`)
+
+- **REESE, SUB (DREAD) and JUNO: the saws, pulses and squares are band-limited steps** in place of a 2-point
+  polyBLEP. Each oscillator plays its plain shape and every jump adds a minimum-phase band-limited step (32 samples
+  long, 64 phases, interpolated: `dn_dsp.h` `dn_blep_add`, the table made by `tools/gen_dn_tables.py`, 4 KB of
+  flash), the same step as Paula's Revenge's oscillators. The polyBLEP left the jumps' images above Nyquist 38 dB
+  down on a high C, folding back as out-of-tune tones; now they are under -105 dBc. The top is also flatter: flat to
+  ~15 kHz where the polyBLEP was already 1.6 dB down at 10 kHz.
+- Measured at 44.1 kHz, a held note, everything that moves off, the filter open (`tests/host/osc_alias_test.c`): the
+  loudest folded harmonic, dBc, C6 (1046.5 Hz) / C4 (261.6 Hz), before -> after:
+
+  | | C6 before | C6 after | C4 before | C4 after |
+  |---|---|---|---|---|
+  | the Q15 saw alone (REESE, SUB) | -38.1 | -105.3 | -49.1 | -116.0 |
+  | REESE 2SAW / 7SAW / SAWSQ | -52.4 / -48.4 / -52.5 | -71.4 / -71.1 / -75.9 | -64.8 / -55.4 / -64.9 | -88.7 / -92.6 / -90.9 |
+  | SUB saw / pulse / sub | -51.3 / -52.1 / -58.1 | -64.4 / -74.6 / -78.7 | -63.2 / -64.1 / -70.0 | -75.6 / -85.9 / -90.0 |
+  | JUNO saw / pulse / sub | -51.6 / -51.3 / -57.2 | -66.0 / -64.5 / -70.3 | -63.5 / -63.3 / -69.3 | -76.7 / -76.3 / -82.3 |
+
+  What's left in the engines is their ladders' input saturators (the Moog-style tanh, JUNO's soft clip) run at 44.1
+  kHz on the bright waves, not the oscillators: with the saturators made linear (an experiment, not shipped) the same
+  engines measure -95 .. -110 dBc. Left as they are: they are the filters' sound.
+- The sound otherwise: levels, start phases, every parameter and preset unchanged; a wave's peaks are up to ~11 %
+  higher (the band-limited step's ring), all within the existing range checks. JUNO's C7 alias check goes from -41 dB
+  to -59 dB (now held under -50).
+- CPU (this host, the heaviest case: every oscillator at C7): REESE 7SAW +21 %, SUB saw + pulse + sub +17 %, JUNO 6
+  voices +6 %; at C4 no measurable change. On the FM-1 (estimate: ~250 cycles a jump at 360 MHz) REESE 7SAW at C7 is
+  ~1 % of a core, JUNO's 6 voices all at C7 ~4 %, against ~7,800 cycles a sample a core. Not yet measured on the FM-1.
+- RAM: 128 B each for REESE and SUB, 768 B for JUNO's six voices (its pool keeps its 8 KB headroom).

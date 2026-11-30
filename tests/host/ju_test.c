@@ -124,13 +124,14 @@ int main(int argc, char **argv)
                   duty, pwm ? 0.04 : 0.5);
         }
     }
-    /* the saw's aliasing at C7 (polyBLEP) */
+    /* the saw's aliasing at C7 (0.45: band-limited steps, -59 dB; 0.44's polyBLEP -41; what's left is the ladder's
+     * input saturator, osc_alias_test.c) */
     {
         open_patch();
         dn_ju_note_on(&J, 96, 127);
         render(FS / 2u);
         double a = alias_db(FS / 8u, 4096u, 440.0 * pow(2.0, (96 - 69) / 12.0));
-        check("the saw at C7: aliases (dB under the whole)", a < -30.0, a, -30.0);
+        check("the saw at C7: aliases (dB under the whole)", a < -50.0, a, -50.0);
     }
     /* the filter: CUT down takes the highs; RES at the top rings with no oscillator; KEY tracks it */
     {

@@ -8,6 +8,7 @@
 
 #define JU_TICK 32u
 #define JU_FS 44100.0f
+typedef char ju_blep_size[sizeof ((dn_ju_v_t *)0)->blep == DN_BLEP_TAPS * sizeof(float) ? 1 : -1];
 
 static const char *const JU_NAME[JP_N] = {"RANGE", "SAW", "PULSE", "SUB", "PWM", "PWM SRC", "NOISE", "LFO",
     "CUT", "RES", "ENV", "KEY", "HPF", "ENV POL", "LFO", "VEL", "ATK", "DEC", "SUS", "REL", "VCA", "VEL",
@@ -181,6 +182,8 @@ void dn_ju_note_on(dn_ju_t *s, uint8_t note, uint8_t vel)
         v->sph = v->ph >> 1;
         v->env = 0.0f, v->amp = 0.0f, v->G = -1.0f;
         v->s[0] = 1e-3f, v->s[1] = v->s[2] = v->s[3] = 0.0f;   /* (a breath in it: a ringing filter starts alone) */
+        for (k = 0; k < DN_BLEP_TAPS; k++)
+            v->blep[k] = 0.0f;
     }
     v->live = 1, v->gate = 1, v->note = note, v->vel = vel ? vel : 1u, v->st = 0;
     v->seq = ++s->seq;
@@ -223,20 +226,6 @@ static inline float ju_k(int32_t v)                 /* an envelope time's step a
 {
     return (float)DN_ENV_K[v < 0 ? 0 : v > 127 ? 127 : v] * (1.0f / 65536.0f);
 }
-/* polyBLEP residual around a wrap: ph and inc as the accumulator's, ri = 1 / inc */
-static inline float ju_blep(uint32_t ph, uint32_t inc, float ri)
-{
-    float x;
-    if (ph < inc) {
-        x = (float)ph * ri;
-        return x + x - x * x - 1.0f;
-    }
-    if (ph > ~inc) {
-        x = -(float)(~ph + 1u) * ri;
-        return x * x + x + x + 1.0f;
-    }
-    return 0.0f;
-}
 static inline float ju_sat(float u)                 /* a soft clip (the ladder's input): u - 4u^3/27, flat past 1.5 */
 {
     if (u > 1.5f) return 1.0f;
@@ -249,6 +238,7 @@ void dn_ju_render(dn_ju_t *s, int32_t *lr, uint32_t n)
 {
     static float mb[JU_TICK], jx[DN_JU_NV + 1u][JU_TICK];
     static ju_f_t jf[DN_JU_NV + 1u];
+    float bf[JU_TICK + DN_BLEP_TAPS];               /* (0.45) a voice's band-limited steps over the tick and on */
     uint32_t i0 = 0;
     const int16_t *p = s->p;
     while (i0 < n) {
@@ -344,25 +334,43 @@ void dn_ju_render(dn_ju_t *s, int32_t *lr, uint32_t n)
             {   /* the DCO's mix for the tick (the filter after, all the voices together) */
                 uint32_t ph = v->ph, sph = v->sph, inc = v->inc, sinc = v->sinc, nz = s->nz;
                 float *xb = jx[nf];
+                /* (0.45) the jumps as band-limited steps (dn_dsp.h), in a buffer running DN_BLEP_TAPS ahead of the tick */
+                for (i = 0; i < len + DN_BLEP_TAPS; i++)
+                    bf[i] = i < DN_BLEP_TAPS ? v->blep[i] : 0.0f;
                 for (i = 0; i < len; i++) {
                     float x = 0.0f;
                     ph += inc, sph += sinc;
-                    if (sawl > 0.0f)                /* saw: a rising ramp */
-                        x += sawl * ((float)(ph >> 8) * (2.0f / 16777216.0f) - 1.0f - ju_blep(ph, inc, ri));
+                    if (sawl > 0.0f) {              /* saw: a rising ramp */
+                        x += sawl * ((float)(ph >> 8) * (2.0f / 16777216.0f) - 1.0f);
+                        if (ph < inc)
+                            dn_blep_addf(bf + i, -2.0f * sawl, (float)ph * ri);
+                    }
                     if (pul > 0.0f) {               /* pulse: high for the first pw of the cycle */
                         uint32_t q = ph - pwph;
-                        x += pul * ((ph < pwph ? 1.0f : -1.0f) + ju_blep(ph, inc, ri) - ju_blep(q, inc, ri));
+                        x += pul * (ph < pwph ? 1.0f : -1.0f);
+                        if (ph < inc)
+                            dn_blep_addf(bf + i, 2.0f * pul, (float)ph * ri);
+                        if (q < inc)
+                            dn_blep_addf(bf + i, -2.0f * pul, (float)q * ri);
                     }
                     if (subl > 0.0f) {              /* the sub: a square an octave down */
                         uint32_t q = sph + 0x80000000u;
-                        x += subl * ((sph < 0x80000000u ? 1.0f : -1.0f) + ju_blep(sph, sinc, rs) - ju_blep(q, sinc, rs));
+                        x += subl * (sph < 0x80000000u ? 1.0f : -1.0f);
+                        if (sph < sinc)
+                            dn_blep_addf(bf + i, 2.0f * subl, (float)sph * rs);
+                        if (q < sinc)
+                            dn_blep_addf(bf + i, -2.0f * subl, (float)q * rs);
                     }
                     if (nzl > 0.0f) {
                         nz = nz * 1664525u + 1013904223u;
                         x += nzl * (float)(int32_t)nz * (1.0f / 2147483648.0f);
                     }
-                    xb[i] = x * comp;
+                    xb[i] = x;
                 }
+                for (i = 0; i < len; i++)
+                    xb[i] = (xb[i] + bf[i]) * comp;
+                for (i = 0; i < DN_BLEP_TAPS; i++)
+                    v->blep[i] = bf[len + i];
                 v->ph = ph, v->sph = sph, s->nz = nz;
                 jf[nf].G = G, jf[nf].dG = dG, jf[nf].inv = inv, jf[nf].dinv = dinv, jf[nf].a = a, jf[nf].da = da;
                 jf[nf].v = v;

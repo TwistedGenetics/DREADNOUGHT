@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * DREADNOUGHT: the shared fixed-point DSP building blocks. Copyright (C) 2026 Jamie (TwistedGenetics).
- * The polyBLEP saw, the soft clip and the trapezoidal SVF follow Felucca's dsp.c (Leo Kuroshita, Hugelton
+ * The soft clip and the trapezoidal SVF follow Felucca's dsp.c (Leo Kuroshita, Hugelton
  * Instruments, GPL-3.0-only); written out again here for DREADNOUGHT's own engines. */
 #pragma once
 #include <stdint.h>
@@ -22,27 +22,50 @@ static inline int32_t dn_sine(uint32_t ph)
     return a + (((b - a) * (int32_t)((ph >> 7) & 0x7FFFu)) >> 15);
 }
 
-/* polyBLEP residual (Q15) around a wrap of a phase accumulator */
-static inline int32_t dn_blep(uint32_t ph, uint32_t inc)
+/* ---- (0.45) band-limited steps: the saws, pulses and squares of REESE, SUB and JUNO. The oscillator plays its naive
+ * shape (dn_saw_n: no polyBLEP) and each jump adds what a band-limited, minimum-phase step still lacks at this sample
+ * and the DN_BLEP_TAPS - 1 after it (DN_BLEP, tools/gen_dn_tables.py) into a buffer running ahead of the output: the
+ * jump's images above Nyquist are gone (a 2-point polyBLEP left them ~40-50 dB down on a high C, folding back as
+ * out-of-tune tones), and the top is flat to ~15 kHz (the polyBLEP dulled it from ~5 kHz). Phases interpolated (a
+ * rounded phase would be timing jitter, i.e. noise). After Paula's Revenge's Blep.h. */
+static inline int32_t dn_saw_n(uint32_t ph) { return (int32_t)(ph >> 16) - 32768; }
+/* how long before this sample a wrap fell, Q14 of a sample: ph the phase after the step (ph < inc), inc the step.
+ * 32-bit only (no 64-bit divide on the FM-1) */
+static inline uint32_t dn_blep_x(uint32_t ph, uint32_t inc)
 {
-    uint32_t d = inc >> 15;
-    int32_t x;
-    if (!d)
-        return 0;
-    if (ph < inc) {
-        x = (int32_t)(ph / d);                       /* 0..32767 */
-        return x + x - ((x * x) >> 15) - 32768;
-    }
-    if (ph > 0xFFFFFFFFu - inc) {
-        x = -(int32_t)((0xFFFFFFFFu - ph) / d);       /* -32767..0 */
-        return ((x * x) >> 15) + x + x + 32768;
-    }
-    return 0;
+    uint32_t x;                                     /* (ph < inc: each shift keeps ph's top bit in range) */
+    if (inc >= (1u << 28))
+        x = ph / (inc >> 14);
+    else if (inc >= (1u << 24))
+        x = (ph << 4) / (inc >> 10);
+    else if (inc >= (1u << 18))
+        x = (ph << 8) / (inc >> 6);
+    else if (inc)
+        x = (ph << 14) / inc;
+    else
+        x = 0;
+    return x > 16383u ? 16383u : x;
 }
-static inline int32_t dn_saw(uint32_t ph, uint32_t inc) { return ((int32_t)(ph >> 16) - 32768) - dn_blep(ph, inc); }
-static inline int32_t dn_pulse(uint32_t ph, uint32_t inc, uint32_t pw)
+/* a jump of d (|d| < 65536, the output's units) x (Q14) of a sample before acc[0]'s instant: acc[0..DN_BLEP_TAPS-1] */
+static inline void dn_blep_add(int32_t *acc, int32_t d, uint32_t x)
 {
-    return (dn_saw(ph, inc) - dn_saw(ph + pw, inc)) >> 1;
+    const int16_t *r0 = DN_BLEP + (x >> 8) * DN_BLEP_TAPS, *r1 = r0 + DN_BLEP_TAPS;
+    int32_t b = (int32_t)(x & 255u), a = 256 - b, k;
+    for (k = 0; k < DN_BLEP_TAPS; k++)
+        acc[k] += (d * ((r0[k] * a + r1[k] * b) >> 8) + 16384) >> 15;
+}
+/* the same in float (JUNO): f, 0..1, of a sample before acc[0]'s instant */
+static inline void dn_blep_addf(float *acc, float d, float f)
+{
+    float p = f * (float)DN_BLEP_PH, da, db;
+    int32_t q = (int32_t)p, k;
+    const int16_t *r0, *r1;
+    if (q < 0) q = 0, p = 0.0f;
+    if (q > DN_BLEP_PH - 1) q = DN_BLEP_PH - 1, p = (float)DN_BLEP_PH;
+    r0 = DN_BLEP + q * DN_BLEP_TAPS, r1 = r0 + DN_BLEP_TAPS;
+    db = d * (p - (float)q) * (1.0f / 32768.0f), da = d * (1.0f / 32768.0f) - db;
+    for (k = 0; k < DN_BLEP_TAPS; k++)
+        acc[k] += da * (float)r0[k] + db * (float)r1[k];
 }
 
 /* tanh(x / 32768) * 32767, linearly interpolated */

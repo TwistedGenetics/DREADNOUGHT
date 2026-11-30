@@ -40,6 +40,7 @@ typedef struct {
     int16_t fe[4];                          /* the filter envelope (0.19): ATK DEC SUS REL, 0..127 (a preset: the amp's
                                              * ATK DEC, sustain 0, REL: the attack-decay it always had) */
     uint8_t vel, vsens;                     /* the note's velocity; how much it counts (0: not at all .. 127: all) */
+    int32_t blep[32];                       /* (0.45) the band-limited steps still to come (DN_BLEP_TAPS) */
 } reese_t;
 
 void reese_init(reese_t *r);

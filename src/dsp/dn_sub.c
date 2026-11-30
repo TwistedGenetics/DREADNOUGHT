@@ -28,6 +28,7 @@
 #include "dn_dsp.h"
 
 #define SB_FULL (1 << 24)
+typedef char sb_blep_size[sizeof ((dn_sub_t *)0)->blep == DN_BLEP_TAPS * sizeof(int32_t) ? 1 : -1];
 #define SB_SEMI 299                                 /* cutoff steps (1/256) a semitone: 127 steps span 9.06 octaves */
 
 static const char *const SP_NAME[SP_COUNT] = {"SAW", "PULSE", "SUB", "NOISE", "PW", "PWM", "PWM RATE", "SUB MODE",
@@ -347,8 +348,8 @@ void dn_sub_render(dn_sub_t *s, int32_t *lr, uint32_t n)
 {
     const int16_t *p = s->p;
     while (n) {
-        uint32_t len, i, inc, sinc, pw, type;
-        int32_t buf[SB_CTL], lsaw, lpul, lsub, lnoi, cut, drive, gain, crush, tone, split, level;
+        uint32_t len, i, inc, sinc, pw, spw, type;
+        int32_t buf[SB_CTL], bl[SB_CTL + DN_BLEP_TAPS], lsaw, lpul, lsub, lnoi, cut, drive, gain, crush, tone, split, level;
         sb_ladder_t lc;
         if (!s->ctl) {
             sb_control(s);
@@ -356,6 +357,8 @@ void dn_sub_render(dn_sub_t *s, int32_t *lr, uint32_t n)
         }
         len = n < s->ctl ? n : s->ctl;
         if (!s->active && !s->amp_now && !s->amp_next) {
+            for (i = 0; i < DN_BLEP_TAPS; i++)
+                s->blep[i] = 0;
             s->ctl -= len, n -= len, lr += 2u * len;
             continue;
         }
@@ -372,12 +375,32 @@ void dn_sub_render(dn_sub_t *s, int32_t *lr, uint32_t n)
         lpul = SB_M(s, SP_PULSE, 0, 127) * 100;
         lsub = SB_M(s, SP_SUB, 0, 127) * 110;
         lnoi = SB_M(s, SP_NOISE, 0, 127) * 90;
+        /* (0.45) the jumps as band-limited steps (dn_dsp.h), in a buffer running DN_BLEP_TAPS ahead of the tick */
+        spw = p[SP_SUBM] == SB_SUB2P ? 0x40000000u : 0x80000000u;
+        for (i = 0; i < len + DN_BLEP_TAPS; i++)
+            bl[i] = i < DN_BLEP_TAPS ? s->blep[i] : 0;
         for (i = 0; i < len; i++) {
             int32_t x = 0;
             uint32_t q = s->ph, sq = s->sph;
-            if (lsaw) x += (dn_saw(q, inc) * lsaw) >> 14;
-            if (lpul) x += (dn_pulse(q, inc, pw) * lpul) >> 14;
-            if (lsub) x += ((p[SP_SUBM] == SB_SUB2P ? dn_pulse(sq, sinc, 0x40000000u) : dn_pulse(sq, sinc, 0x80000000u)) * lsub) >> 14;
+            if (lsaw) {
+                x += (dn_saw_n(q) * lsaw) >> 14;
+                if (q < inc)
+                    dn_blep_add(bl + i, -4 * lsaw, dn_blep_x(q, inc));
+            }
+            if (lpul) {                             /* the pulse: down at the wrap, up pw later */
+                x += (((dn_saw_n(q) - dn_saw_n(q + pw)) >> 1) * lpul) >> 14;
+                if (q < inc)
+                    dn_blep_add(bl + i, -2 * lpul, dn_blep_x(q, inc));
+                if (q + pw < inc)
+                    dn_blep_add(bl + i, 2 * lpul, dn_blep_x(q + pw, inc));
+            }
+            if (lsub) {
+                x += (((dn_saw_n(sq) - dn_saw_n(sq + spw)) >> 1) * lsub) >> 14;
+                if (sq < sinc)
+                    dn_blep_add(bl + i, -2 * lsub, dn_blep_x(sq, sinc));
+                if (sq + spw < sinc)
+                    dn_blep_add(bl + i, 2 * lsub, dn_blep_x(sq + spw, sinc));
+            }
             if (lnoi) x += (((int32_t)(dn_noise(&s->rnd) >> 16) - 32768) * lnoi) >> 14;
             else x += ((int32_t)(dn_noise(&s->rnd) >> 16) - 32768) >> 11;   /* (a -78 dB floor, as the circuit has:
                                                                               * the filter rings up from it) */
@@ -385,6 +408,10 @@ void dn_sub_render(dn_sub_t *s, int32_t *lr, uint32_t n)
             s->ph = q + inc;
             s->sph = sq + sinc;
         }
+        for (i = 0; i < len; i++)
+            buf[i] += bl[i];
+        for (i = 0; i < DN_BLEP_TAPS; i++)
+            s->blep[i] = bl[len + i];
         cut = (p[SP_CUT] << 8) + s->mod[SP_CUT]
               + (int32_t)(((int64_t)(s->fenv >> 8) * (SB_M(s, SP_ENV, -64, 63) + (s->acc ? p[SP_ACC] / 6 : 0))) >> 8)   /* ENV 63:
                                                      * +63 steps (4.5 octaves) at the envelope's top */

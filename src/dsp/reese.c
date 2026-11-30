@@ -32,7 +32,10 @@
 #define RS_COMB_MAX 200
 #define RS_XOVER_CUT (28 << 8)            /* 118 Hz */
 #define RS_XOVER_K 5798                   /* ~sqrt 2: Butterworth */
-#define RS_DRIFT 30                       /* the drift walk (sd ~1.5 cents) */
+typedef char rs_blep_size[sizeof ((reese_t *)0)->blep == DN_BLEP_TAPS * sizeof(int32_t) ? 1 : -1];
+#ifndef RS_DRIFT
+#define RS_DRIFT 30                       /* the drift walk (sd ~1.5 cents; the alias test builds it 0) */
+#endif
 #define RS_FULL (1 << 24)                 /* envelopes, Q24 */
 
 /* ---------------------------------------------------------------------------------------------- the patch --- */
@@ -327,13 +330,15 @@ void reese_render(reese_t *r, int32_t *lr, uint32_t n)
         uint32_t inc, sinc[RS_NOSC], cph, cw, crate;
         rs_ladder_t lc;
         dn_svf_t xc;
-        int32_t buf[RS_CTL];
+        int32_t buf[RS_CTL], bl[RS_CTL + DN_BLEP_TAPS];
         if (!r->ctl) {
             rs_control(r);
             r->ctl = RS_CTL;
         }
         len = n < r->ctl ? n : r->ctl;
         if (!r->active && !r->amp_now && !r->amp_next) {     /* silent: keep time only */
+            for (i = 0; i < DN_BLEP_TAPS; i++)
+                r->blep[i] = 0;
             r->ctl -= len, n -= len, lr += 2u * len;
             continue;
         }
@@ -383,16 +388,34 @@ void reese_render(reese_t *r, int32_t *lr, uint32_t n)
 
         for (i = 0; i < len; i++)
             buf[i] = 0;
+        /* (0.45) the jumps as band-limited steps (dn_dsp.h): every oscillator's into one buffer running DN_BLEP_TAPS
+         * ahead of the tick, what's past the tick carried into the next */
+        for (i = 0; i < len + DN_BLEP_TAPS; i++)
+            bl[i] = i < DN_BLEP_TAPS ? r->blep[i] : 0;
         for (j = 0; j < no; j++) {
             uint32_t q = r->ph[j], qi = sinc[j];
             if (mode == RO_2SIN)
                 for (i = 0; i < len; i++, q += qi) buf[i] += dn_mulq15(dn_sine(q), g);
             else if (mode == RO_SAWSQ && j == 1)
-                for (i = 0; i < len; i++, q += qi) buf[i] += dn_mulq15(dn_pulse(q, qi, 0x80000000u), g);
+                for (i = 0; i < len; i++, q += qi) {   /* the square: down at the wrap, up half a cycle on */
+                    buf[i] += dn_mulq15((dn_saw_n(q) - dn_saw_n(q + 0x80000000u)) >> 1, g);
+                    if (q < qi)
+                        dn_blep_add(bl + i, -g, dn_blep_x(q, qi));
+                    if (q + 0x80000000u < qi)
+                        dn_blep_add(bl + i, g, dn_blep_x(q + 0x80000000u, qi));
+                }
             else
-                for (i = 0; i < len; i++, q += qi) buf[i] += dn_mulq15(dn_saw(q, qi), g);
+                for (i = 0; i < len; i++, q += qi) {
+                    buf[i] += dn_mulq15(dn_saw_n(q), g);
+                    if (q < qi)
+                        dn_blep_add(bl + i, -2 * g, dn_blep_x(q, qi));
+                }
             r->ph[j] = q;
         }
+        for (i = 0; i < len; i++)
+            buf[i] += bl[i];
+        for (i = 0; i < DN_BLEP_TAPS; i++)
+            r->blep[i] = bl[len + i];
         for (j = no; j < RS_NOSC; j++)
             r->ph[j] += inc * len;
 

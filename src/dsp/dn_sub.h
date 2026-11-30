@@ -41,6 +41,7 @@ typedef struct {
     int32_t dc;                                     /* (RECT: its DC taken out) */
     int32_t mod[SP_COUNT];                          /* the LFOs (the app), 1/256 of a step */
     int32_t mod_pitch;                              /* 1/256 semitone */
+    int32_t blep[32];                               /* (0.45) the band-limited steps still to come (DN_BLEP_TAPS) */
 } dn_sub_t;
 
 void dn_sub_init(dn_sub_t *s);

@@ -23,7 +23,8 @@ M-UPGRADE update entry and the update loader, the package maker and the build ch
 | Start-up preflight (`tools/fm1_preflight.py`) | Carnac OS `src/hardware/fm1_preflight.py` (objdump path only changed) | 2026-10-23 | GPL-3.0-only |
 | Host harness's screen stubs (`tests/host/dn_host.c`) | X0X `host/x0x_host.c` | via the submodule | GPL-3.0-only |
 | REESE's ladder filter and supersaw spacing (`src/dsp/reese.c`) | [Clipper](https://github.com/isod89) `dsp.c`, `eng_hybrid.c` | 2026-10-23 | GPL-3.0-only |
-| SVF, polyBLEP, soft clip (`src/dsp/dn_dsp.h`) | written again after Felucca's `dsp.c` | | GPL-3.0-only |
+| SVF, soft clip (`src/dsp/dn_dsp.h`; its polyBLEP until 0.44) | written again after Felucca's `dsp.c` | | GPL-3.0-only |
+| Band-limited steps (`src/dsp/dn_dsp.h` `dn_blep_add`, the table in `tools/gen_dn_tables.py`) | Jamie's Paula's Revenge `Source/engine/Blep.h` / `Blep.cpp` (after Eli Brandt's minBLEP) | 2026-11-30 | GPL-3.0-only |
 | Sample-slot upload commands (`src/hardware/dn_main_fm1.c`, editor section) | X0X `app/editor.c`, after Felucca's `editor.c` | via the submodule | GPL-3.0-only |
 | Breaks upload page (`web/breaks/index.html`, made by `tools/make_breaks_page.py`) | X0X `web/x0x_breaks.html`, `x0x_breaks.js` (encoder and packing unchanged) | via the submodule | GPL-3.0-only |
 | IMA ADPCM decode step (`src/dsp/dn_breaks.c`) | Felucca `eng_sample.c` (the standard IMA tables), as X0X uses it | | GPL-3.0-only |

@@ -64,6 +64,10 @@ build/host/wt_test build/host
 # shellcheck disable=SC2086
 $CC $W -D_DEFAULT_SOURCE tests/host/ju_test.c src/dsp/dn_ju.c src/dsp/dn_fm.c -o build/host/ju_test -lm
 build/host/ju_test build/host
+# (0.45) the saws, pulses and squares of REESE, SUB and JUNO: band-limited steps, nothing folding back (REESE's drift off)
+# shellcheck disable=SC2086
+$CC $W -D_DEFAULT_SOURCE -DRS_DRIFT=0 tests/host/osc_alias_test.c src/dsp/reese.c src/dsp/dn_sub.c src/dsp/dn_ju.c src/dsp/dn_fm.c -o build/host/osc_alias_test -lm
+build/host/osc_alias_test
 python3 tests/host/wt_xcheck.py build/host/wtx       # (the editor converts Serum tables as tools/wt_convert.py does)
 node tests/host/wt_xcheck.mjs build/host/wtx
 # (0.29) X0X's storage.c as built (tools/dn_patches.py): the settings objects in slot 3's top 16 KB
