@@ -29,6 +29,10 @@ static inline int32_t dn_sine(uint32_t ph)
  * out-of-tune tones), and the top is flat to ~15 kHz (the polyBLEP dulled it from ~5 kHz). Phases interpolated (a
  * rounded phase would be timing jitter, i.e. noise). After Paula's Revenge's Blep.h. */
 static inline int32_t dn_saw_n(uint32_t ph) { return (int32_t)(ph >> 16) - 32768; }
+/* what a saw's ramp is lowered by (Q15 units, inc its step): a minimum-phase step comes DN_BLEP_DLY (~2.5) samples
+ * after its jump, so the band-limited saw is the ramp that much later; without it every wrap's step leaves a DC
+ * offset of ~5 / period (12 % of full scale on a high C) */
+static inline int32_t dn_saw_dc(uint32_t inc) { return (int32_t)(((inc >> 16) * (uint32_t)DN_BLEP_DLY_Q8) >> 8); }
 /* how long before this sample a wrap fell, Q14 of a sample: ph the phase after the step (ph < inc), inc the step.
  * 32-bit only (no 64-bit divide on the FM-1) */
 static inline uint32_t dn_blep_x(uint32_t ph, uint32_t inc)

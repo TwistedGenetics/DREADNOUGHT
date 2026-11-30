@@ -43,6 +43,13 @@ static double level(double f)                       /* Goertzel at f over the Bl
     return sqrt(fabs(s1 * s1 + s2 * s2 - c * s1 * s2)) * 2.0 / wsum;
 }
 /* the loudest folded harmonic against the fundamental (found near f0: the engine's own tuning), dBc */
+static double dc_of(void)                           /* |mean| / rms of x */
+{
+    double mn = 0, ms = 0;
+    for (uint32_t i = 0; i < LEN; i++) mn += x[i], ms += x[i] * x[i];
+    mn /= LEN;
+    return fabs(mn) / sqrt(ms / LEN + 1e-30);
+}
 static double worst_fold(double f0)
 {
     double best = 0, fb = f0, fund, worst = 0;
@@ -118,14 +125,14 @@ static void osc_alone(int kind, double f0)
         q += inc;
         if (kind == 0) {                            /* Q15 saw, band-limited steps */
             if (q < inc) dn_blep_add(acc + i, -65535, dn_blep_x(q, inc));
-            x[i] = dn_saw_n(q) + acc[i];
+            x[i] = dn_saw_n(q) - dn_saw_dc(inc) + acc[i];
         } else if (kind == 1) {                     /* Q15 square */
             if (q < inc) dn_blep_add(acc + i, -32768, dn_blep_x(q, inc));
             if (q + 0x80000000u < inc) dn_blep_add(acc + i, 32768, dn_blep_x(q + 0x80000000u, inc));
             x[i] = ((dn_saw_n(q) - dn_saw_n(q + 0x80000000u)) >> 1) + acc[i];
         } else if (kind == 2) {                     /* float saw */
             if (q < inc) dn_blep_addf(accf + i, -2.0f, (float)q / (float)inc);
-            x[i] = (float)(q >> 8) * (2.0f / 16777216.0f) - 1.0f + accf[i];
+            x[i] = (float)(q >> 8) * (2.0f / 16777216.0f) - 1.0f - 2.0f * DN_BLEP_DLY * (float)inc / 4294967296.0f + accf[i];
         } else                                      /* the old polyBLEP saw */
             x[i] = dn_saw_n(q) - pblep(q, inc);
     }
@@ -150,7 +157,7 @@ int main(void)
         {"JUNO sub", E_JUNO, 0, 0, 127},
     };
     static const uint8_t NOTE[2] = {84, 60};
-    double worst = -300, worst4 = -300;
+    double worst = -300, worst4 = -300, edc = 0;
     uint32_t t, k;
     for (uint32_t i = 0; i < LEN; i++) {
         double a = 2.0 * M_PI * i / (LEN - 1);
@@ -161,16 +168,18 @@ int main(void)
     {
         static const char *const KN[4] = {"Q15 saw (REESE, SUB)", "Q15 square (SUB, SAWSQ)", "float saw (JUNO)",
                                           "(0.44's polyBLEP saw)"};
-        double wo = -300;
+        double wo = -300, wdc = 0;
         for (int kd = 0; kd < 4; kd++)
             for (k = 0; k < 2u; k++) {
                 double f0 = 440.0 * pow(2.0, (NOTE[k] - 69) / 12.0), d;
                 osc_alone(kd, f0);
                 d = worst_fold(f0);
+                if (kd != 3 && k == 0u && dc_of() > wdc) wdc = dc_of();
                 printf("     %-24s note %u (%7.1f Hz): loudest folded harmonic %6.1f dBc\n", KN[kd], NOTE[k], f0, d);
                 if (kd < 3 && d > wo) wo = d;
             }
         check("the band-limited saws and squares alone, C6 and C4: folded harmonics under -100 dBc", wo < -100.0, wo, -100.0);
+        check("... and no DC at C6 (the step's delay on the ramp: dn_saw_dc), |mean| / rms in %", wdc < 1e-3, 100.0 * wdc, 0.1);
     }
     printf("== the oscillators' folded harmonics, 44.1 kHz, a held note, everything that moves off\n");
     for (t = 0; t < sizeof T / sizeof T[0]; t++)
@@ -183,6 +192,7 @@ int main(void)
             play(T[t].e, NOTE[k], SKIP + LEN);
             take();
             d = worst_fold(f0);
+            if (k == 0u && (t == 0u || t == 3u || t == 6u) && dc_of() > edc) edc = dc_of();
             printf("     %-17s note %u (%7.1f Hz): loudest folded harmonic %6.1f dBc\n", T[t].name, NOTE[k], f0, d);
             if (d > worst) worst = d;
             if (k == 1u && d > worst4) worst4 = d;
@@ -192,6 +202,8 @@ int main(void)
      * 0.44's polyBLEP measured -48 .. -58 dBc at C6, -55 .. -70 at C4) */
     check("each engine's saws, pulses and squares, C6 and C4: folded harmonics under -60 dBc", worst < -60.0, worst, -60.0);
     check("... and at C4 under -72 dBc", worst4 < -72.0, worst4, -72.0);
+    /* (uncompensated, the steps' delay left 21-51 % of the rms as DC here; what's left is the saturators') */
+    check("REESE, SUB and JUNO's saws at C6: no DC from the steps, |mean| / rms in %", edc < 5e-3, 100.0 * edc, 0.5);
 
     /* the cost, for the record: 10 s of each at a high note (the most jumps), best of three */
     printf("== render time on this host, 10 s at note 96 (C7)\n");

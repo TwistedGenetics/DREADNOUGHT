@@ -24,7 +24,8 @@ DN_FM_DT  128 x 15 int32  DETUNE 0..14 on note n, in log frequency, exactly as o
 DN_BLEP  65 x 32 int16    (0.45) the band-limited step's residual, Q15: for an oscillator's jump q/64 of a sample before
                           an output instant, what the jump still lacks at that instant and the 31 after it (step - 1).
                           The step is minimum phase (no added delay), a Kaiser-windowed sinc (beta 8, about -80 dB),
-                          flat to ~15 kHz at 44.1 kHz, nothing folding back above Nyquist (dn_dsp.h dn_blep_add)
+                          flat to ~15 kHz at 44.1 kHz, nothing folding back above Nyquist (dn_dsp.h dn_blep_add).
+                          DN_BLEP_DLY (float) / _Q8: its delay, ~2.5 samples: a saw's ramp is read that much later
 """
 import math
 import sys
@@ -191,7 +192,12 @@ def blep_table():
     res = []
     for q in range(BLEP_PH + 1):
         res += [max(-32768, min(32767, int(round(32768 * (at(k + q / BLEP_PH) - 1))))) for k in range(BLEP_TAPS)]
-    return [f"#define DN_BLEP_TAPS {BLEP_TAPS}", f"#define DN_BLEP_PH {BLEP_PH}"] + arr("DN_BLEP", "int16_t", res, 16)
+    # the step's delay, samples: a minimum-phase step comes a little after its jump, so a ramp's band-limited version
+    # is the ramp that much later (its steps' mean area, over where in a sample they fall)
+    dly = -sum(res[:BLEP_TAPS]) / 32768 - 0.5
+    return [f"#define DN_BLEP_TAPS {BLEP_TAPS}", f"#define DN_BLEP_PH {BLEP_PH}",
+            f"#define DN_BLEP_DLY {dly:.6f}f", f"#define DN_BLEP_DLY_Q8 {int(round(dly * 256))}"] + \
+        arr("DN_BLEP", "int16_t", res, 16)
 
 
 def main(out):

@@ -349,7 +349,7 @@ void dn_sub_render(dn_sub_t *s, int32_t *lr, uint32_t n)
     const int16_t *p = s->p;
     while (n) {
         uint32_t len, i, inc, sinc, pw, spw, type;
-        int32_t buf[SB_CTL], bl[SB_CTL + DN_BLEP_TAPS], lsaw, lpul, lsub, lnoi, cut, drive, gain, crush, tone, split, level;
+        int32_t buf[SB_CTL], bl[SB_CTL + DN_BLEP_TAPS], sdc, lsaw, lpul, lsub, lnoi, cut, drive, gain, crush, tone, split, level;
         sb_ladder_t lc;
         if (!s->ctl) {
             sb_control(s);
@@ -377,13 +377,14 @@ void dn_sub_render(dn_sub_t *s, int32_t *lr, uint32_t n)
         lnoi = SB_M(s, SP_NOISE, 0, 127) * 90;
         /* (0.45) the jumps as band-limited steps (dn_dsp.h), in a buffer running DN_BLEP_TAPS ahead of the tick */
         spw = p[SP_SUBM] == SB_SUB2P ? 0x40000000u : 0x80000000u;
+        sdc = dn_saw_dc(inc);
         for (i = 0; i < len + DN_BLEP_TAPS; i++)
             bl[i] = i < DN_BLEP_TAPS ? s->blep[i] : 0;
         for (i = 0; i < len; i++) {
             int32_t x = 0;
             uint32_t q = s->ph, sq = s->sph;
             if (lsaw) {
-                x += (dn_saw_n(q) * lsaw) >> 14;
+                x += ((dn_saw_n(q) - sdc) * lsaw) >> 14;
                 if (q < inc)
                     dn_blep_add(bl + i, -4 * lsaw, dn_blep_x(q, inc));
             }

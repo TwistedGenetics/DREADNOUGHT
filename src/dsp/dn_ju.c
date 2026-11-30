@@ -333,7 +333,8 @@ void dn_ju_render(dn_ju_t *s, int32_t *lr, uint32_t n)
             nzl = (float)p[JP_NOISE] * (0.4f / 127.0f);
             {   /* the DCO's mix for the tick (the filter after, all the voices together) */
                 uint32_t ph = v->ph, sph = v->sph, inc = v->inc, sinc = v->sinc, nz = s->nz;
-                float *xb = jx[nf];
+                float *xb = jx[nf], sdc = 2.0f * DN_BLEP_DLY * (float)inc * (1.0f / 4294967296.0f);   /* (the saw's
+                                                     * ramp, band-limited: dn_saw_dc) */
                 /* (0.45) the jumps as band-limited steps (dn_dsp.h), in a buffer running DN_BLEP_TAPS ahead of the tick */
                 for (i = 0; i < len + DN_BLEP_TAPS; i++)
                     bf[i] = i < DN_BLEP_TAPS ? v->blep[i] : 0.0f;
@@ -341,7 +342,7 @@ void dn_ju_render(dn_ju_t *s, int32_t *lr, uint32_t n)
                     float x = 0.0f;
                     ph += inc, sph += sinc;
                     if (sawl > 0.0f) {              /* saw: a rising ramp */
-                        x += sawl * ((float)(ph >> 8) * (2.0f / 16777216.0f) - 1.0f);
+                        x += sawl * ((float)(ph >> 8) * (2.0f / 16777216.0f) - 1.0f - sdc);
                         if (ph < inc)
                             dn_blep_addf(bf + i, -2.0f * sawl, (float)ph * ri);
                     }

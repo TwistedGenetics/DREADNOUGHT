@@ -404,12 +404,14 @@ void reese_render(reese_t *r, int32_t *lr, uint32_t n)
                     if (q + 0x80000000u < qi)
                         dn_blep_add(bl + i, g, dn_blep_x(q + 0x80000000u, qi));
                 }
-            else
+            else {
+                int32_t dc = dn_saw_dc(qi);
                 for (i = 0; i < len; i++, q += qi) {
-                    buf[i] += dn_mulq15(dn_saw_n(q), g);
+                    buf[i] += dn_mulq15(dn_saw_n(q) - dc, g);
                     if (q < qi)
                         dn_blep_add(bl + i, -2 * g, dn_blep_x(q, qi));
                 }
+            }
             r->ph[j] = q;
         }
         for (i = 0; i < len; i++)

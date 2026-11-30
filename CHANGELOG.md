@@ -1058,14 +1058,17 @@ computer: it needs the FM-1 (and a DAW) to show the ten inputs.
   | | C6 before | C6 after | C4 before | C4 after |
   |---|---|---|---|---|
   | the Q15 saw alone (REESE, SUB) | -38.1 | -105.3 | -49.1 | -116.0 |
-  | REESE 2SAW / 7SAW / SAWSQ | -52.4 / -48.4 / -52.5 | -71.4 / -71.1 / -75.9 | -64.8 / -55.4 / -64.9 | -88.7 / -92.6 / -90.9 |
-  | SUB saw / pulse / sub | -51.3 / -52.1 / -58.1 | -64.4 / -74.6 / -78.7 | -63.2 / -64.1 / -70.0 | -75.6 / -85.9 / -90.0 |
-  | JUNO saw / pulse / sub | -51.6 / -51.3 / -57.2 | -66.0 / -64.5 / -70.3 | -63.5 / -63.3 / -69.3 | -76.7 / -76.3 / -82.3 |
+  | REESE 2SAW / 7SAW / SAWSQ | -52.4 / -48.4 / -52.5 | -70.6 / -69.9 / -75.4 | -64.8 / -55.4 / -64.9 | -88.5 / -90.8 / -91.1 |
+  | SUB saw / pulse / sub | -51.3 / -52.1 / -58.1 | -64.0 / -74.6 / -78.7 | -63.2 / -64.1 / -70.0 | -75.6 / -85.9 / -90.0 |
+  | JUNO saw / pulse / sub | -51.6 / -51.3 / -57.2 | -65.3 / -64.5 / -70.3 | -63.5 / -63.3 / -69.3 | -76.6 / -76.3 / -82.3 |
 
   What's left in the engines is their ladders' input saturators (the Moog-style tanh, JUNO's soft clip) run at 44.1
   kHz on the bright waves, not the oscillators: with the saturators made linear (an experiment, not shipped) the same
   engines measure -95 .. -110 dBc. Left as they are: they are the filters' sound.
-- The sound otherwise: levels, start phases, every parameter and preset unchanged; a wave's peaks are up to ~11 %
+- A minimum-phase step comes ~2.5 samples after its jump, so a saw's ramp is read that much later (`dn_saw_dc`,
+  `DN_BLEP_DLY`): without it each wrap's step left a DC offset of ~5 / period (21-51 % of the rms on a high C, measured;
+  now under 0.3 %, what the saturators make). Checked in `osc_alias_test.c`.
+- The sound otherwise: levels, start phases, every parameter and preset unchanged; a wave's peaks are up to ~10 %
   higher (the band-limited step's ring), all within the existing range checks. JUNO's C7 alias check goes from -41 dB
   to -59 dB (now held under -50).
 - CPU (this host, the heaviest case: every oscillator at C7): REESE 7SAW +21 %, SUB saw + pulse + sub +17 %, JUNO 6
